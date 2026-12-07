@@ -9,6 +9,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <filesystem>
+#include <system_error>
 #include "common/fs/fs.h"
 #include "common/fs/path_util.h"
 #include "common/logging.h"
@@ -21,6 +22,7 @@
 #ifdef _WIN32
 #include <io.h>
 #include <process.h>
+#include <stdlib.h>
 #include "common/string_util.h"
 #else
 #include <fcntl.h>
@@ -170,7 +172,24 @@ bool Config::WriteToIni() const {
     const bool writable = access(target.c_str(), W_OK) == 0;
 #endif
     if (!writable && errno != ENOENT) {
-        LOG_ERROR(Frontend, "Config file could not be saved: it can't be written");
+        const int access_error = errno;
+        std::string error_message;
+        unsigned long error_code = static_cast<unsigned long>(access_error);
+#ifdef _WIN32
+        unsigned long windows_error{};
+        if (_get_doserrno(&windows_error) == 0 && windows_error != 0) {
+            error_code = windows_error;
+            error_message = std::system_category().message(static_cast<int>(windows_error));
+        } else {
+            error_message = std::generic_category().message(access_error);
+        }
+#else
+        error_message = std::generic_category().message(access_error);
+#endif
+        LOG_ERROR(Frontend,
+                  "Config file could not be saved: path='{}', OS error {} ({}); check the file's "
+                  "read-only attribute and its folder's write permissions",
+                  FS::PathToUTF8String(target), error_code, error_message);
         return false;
     }
     // A name of its own per save, created exclusively and owner-only, so overlapping saves don't
@@ -778,7 +797,7 @@ void Config::SaveMotionTouchValues() {
     EndArray(); // touch_from_button_maps
 }
 
-void Config::SaveValues() {
+bool Config::SaveValues() {
     if (global) {
         LOG_DEBUG(Config, "Saving global generic configuration values");
         SaveDataStorageValues();
@@ -798,7 +817,7 @@ void Config::SaveValues() {
     SaveAudioValues();
     SaveSystemValues();
 
-    WriteToIni();
+    return WriteToIni();
 }
 
 void Config::SaveAudioValues() {

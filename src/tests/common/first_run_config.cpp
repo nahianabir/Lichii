@@ -659,6 +659,14 @@ TEST_CASE("DLSS config round-trips choices and publishes per-game overrides",
 
 TEST_CASE("Ocarina upscaler settings migrate to generic settings", "[config][upscaler]") {
     SECTION("global settings migrate and persist") {
+        const auto initial_upscaler = Settings::values.upscaler.GetValue();
+        const auto initial_render_input = Settings::values.render_input.GetValue();
+        const auto initial_upscale_output = Settings::values.upscale_output.GetValue();
+        SCOPE_EXIT {
+            Settings::values.upscaler.SetValue(initial_upscaler);
+            Settings::values.render_input.SetValue(initial_render_input);
+            Settings::values.upscale_output.SetValue(initial_upscale_output);
+        };
         ConfigDirectory directory;
         directory.Write(
             "qt-config.ini",
@@ -675,6 +683,15 @@ TEST_CASE("Ocarina upscaler settings migrate to generic settings", "[config][ups
         CHECK(config.Exists("Renderer", "upscaler"));
         CHECK(config.Exists("Renderer", "render_input"));
         CHECK(config.Exists("Renderer", "upscale_output"));
+
+        CHECK(config.SaveValues());
+        Settings::values.upscaler.SetValue(Settings::Upscaler::Off);
+        Settings::values.render_input.SetValue(Settings::RenderInput::Legacy);
+        Settings::values.upscale_output.SetValue(Settings::UpscaleOutput::Legacy);
+        FileConfig reloaded{std::string{"qt-config"}};
+        CHECK(Settings::values.upscaler.GetValue() == Settings::Upscaler::Xess);
+        CHECK(Settings::values.render_input.GetValue() == Settings::RenderInput::P720);
+        CHECK(Settings::values.upscale_output.GetValue() == Settings::UpscaleOutput::P1080);
     }
 
     SECTION("per-game legacy values stay per-game") {

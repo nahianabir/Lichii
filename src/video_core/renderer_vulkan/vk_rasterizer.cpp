@@ -111,6 +111,11 @@ using VideoCommon::ImageViewType;
 
 namespace {
 
+void LogUpscaleDecision(Core::Frontend::EmuWindow& emu_window, bool force = false,
+                       std::string_view effective = "Off", std::string_view reason = {},
+                       std::string_view scene_color = "not found",
+                       std::string_view depth = "not found", std::string_view motion = "none");
+
 /// read_gpu_memory: the first address space (the bound channel's first) that maps the whole range,
 /// read as the GPU reads it, without flushing GPU caches.
 VideoCore::Nx2Debug::GpuReadResult ReadGpuMemory(std::span<Tegra::MemoryManager* const> spaces,
@@ -730,6 +735,7 @@ RasterizerVulkan::RasterizerVulkan(Core::Frontend::EmuWindow& emu_window_, Tegra
       accelerate_dma(buffer_cache, texture_cache, scheduler),
       fence_manager(*this, gpu, texture_cache, buffer_cache, query_cache, device, scheduler),
       frame_dump(device, memory_allocator, scheduler) {
+    LogUpscaleDecision(emu_window, true);
     scheduler.SetQueryCache(query_cache);
     buffer_cache.SetPendingCpuWrites(
         [this](const std::function<void(DAddr, size_t)>& callback) {
@@ -5199,7 +5205,79 @@ void RasterizerVulkan::TracePendingCpuWrites(bool compute, std::span<const u64> 
     });
 }
 
+namespace {
+
+const char* UpscalerName(Settings::Upscaler upscaler) {
+    switch (upscaler) {
+    case Settings::Upscaler::Xess:
+        return "XeSS";
+    case Settings::Upscaler::Fsr:
+        return "FSR3.1";
+    case Settings::Upscaler::Off:
+    case Settings::Upscaler::Legacy:
+        return "Off";
+    }
+    return "Off";
+}
+
+void LogUpscaleDecision(Core::Frontend::EmuWindow& emu_window, bool force,
+                        std::string_view effective, std::string_view reason,
+                        std::string_view scene_color, std::string_view depth,
+                        std::string_view motion) {
+    constexpr u64 OcarinaProgramId = 0x0400486024DEC000ULL;
+    const u64 title_id = Settings::GetCurrentProgramID();
+    const auto& values = Settings::values;
+    Settings::Upscaler requested = values.upscaler.GetValue();
+    if (requested == Settings::Upscaler::Legacy) {
+        requested = values.ocarina_upscaler.GetValue();
+        if (requested == Settings::Upscaler::Legacy) {
+            requested = values.ocarina_xess.GetValue()
+                            ? Settings::Upscaler::Xess
+                            : values.ocarina_fsr.GetValue() ? Settings::Upscaler::Fsr
+                                                            : Settings::Upscaler::Off;
+        }
+    }
+    const bool has_profile = title_id == OcarinaProgramId;
+    const bool disabled = requested == Settings::Upscaler::Off;
+    const char* const tier = disabled ? "none" : has_profile ? "1" : "3";
+    if (reason.empty()) {
+        reason = disabled
+            ? "upscaler disabled by settings"
+            : has_profile ? "waiting for profiled game pass"
+                          : "no Tier 1 profile; Ocarina-only title gate";
+    }
+    const auto input = Settings::RenderInputResolution();
+    const auto layout = emu_window.GetFramebufferLayout();
+    const auto& screen = layout.screen;
+    const auto output = Settings::UpscaleOutputResolution(screen.GetWidth(), screen.GetHeight());
+    const std::string decision = fmt::format(
+        "Upscale: title={:016x} requested={} effective={} tier={} reason={} render_input={}x{} "
+        "output={}x{} scene_color={} depth={} motion={} settings="
+        "{{new_upscaler:{},new_render_input:{},new_output:{},legacy_upscaler:{},legacy_fsr:{},"
+        "legacy_xess:{},legacy_input:{},legacy_output:{}}}",
+        title_id, UpscalerName(requested), effective, tier, reason, input.width, input.height,
+        output.width, output.height, scene_color, depth, motion,
+        static_cast<u32>(values.upscaler.GetValue()),
+        static_cast<u32>(values.render_input.GetValue()),
+        static_cast<u32>(values.upscale_output.GetValue()),
+        static_cast<u32>(values.ocarina_upscaler.GetValue()), values.ocarina_fsr.GetValue(),
+        values.ocarina_xess.GetValue(),
+        static_cast<u32>(values.ocarina_render_input.GetValue()),
+        static_cast<u32>(values.ocarina_upscale_output.GetValue()));
+    static std::mutex decision_mutex;
+    static std::string last_decision;
+    std::scoped_lock lock{decision_mutex};
+    if (!force && decision == last_decision) {
+        return;
+    }
+    last_decision = decision;
+    LOG_INFO(Render_Vulkan, "{}", decision);
+}
+
+} // namespace
+
 bool RasterizerVulkan::OcarinaTemporalEnabled() const {
+    LogUpscaleDecision(emu_window);
     constexpr u64 ocarina_program = 0x0400486024DEC000ULL;
     if (program_id != ocarina_program || oot_live_failed) {
         return false;
@@ -5488,6 +5566,7 @@ void RasterizerVulkan::ReadOcarinaActor(OcarinaActorMesh& mesh) {
 /// Track the scene depth on its reader dispatch, or try to replace a recognized upscale dispatch.
 bool RasterizerVulkan::TryOcarinaUpscale(const ComputePipeline& pipeline, u64 native_key,
                                          bool replace) {
+    LogUpscaleDecision(emu_window);
     if ((!replace && native_key != VideoCommon::OcarinaDepthReaderKey) ||
         !OcarinaTemporalEnabled()) {
         return false;
@@ -5759,6 +5838,17 @@ bool RasterizerVulkan::TryOcarinaUpscale(const ComputePipeline& pipeline, u64 na
                                                                          : "Off";
         const VkExtent2D xess_output = used_xess ? oot_live_dlss->XessOutputExtent()
                                                  : VkExtent2D{};
+        const char* const effective =
+            actual_backend == VideoCommon::OcarinaUpscaleBackend::Xess ? "XeSS"
+            : actual_backend == VideoCommon::OcarinaUpscaleBackend::Fsr ? "FSR3.1"
+                                                                        : "Off";
+        const std::string scene_color = fmt::format(
+            "found {}x{} fmt={:#x}", color.size.width, color.size.height,
+            static_cast<u32>(color.format));
+        const std::string scene_depth =
+            fmt::format("found {}x{}", depth.size.width, depth.size.height);
+        LogUpscaleDecision(emu_window, false, effective, "profiled game pass active", scene_color,
+                           scene_depth, "derived");
         if (fsr_ratio_clamped && !used_xess &&
             (oot_backend == VideoCommon::OcarinaUpscaleBackend::Fsr ||
              oot_backend == VideoCommon::OcarinaUpscaleBackend::Xess)) {
