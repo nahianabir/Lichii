@@ -994,7 +994,8 @@ void ConfigureDialog::SetupGraphics(int graphics) {
                  QStringLiteral("build_all_cached_shaders|%1|%2")
                      .arg(tr("Build all cached shaders first"), tr("Longer start, fewer hitches")),
                  QStringLiteral("native_async_draws|%1")
-                     .arg(tr("Switch 2 draws with unbuilt shaders"))},
+                     .arg(tr("Switch 2 draws with unbuilt shaders")),
+                 QStringLiteral(">native_pipeline_wait_ms|%1").arg(tr("Wait per frame"))},
                 advanced},
             AdvancedSection{tr("Textures and memory"),
                             {},
@@ -1027,7 +1028,8 @@ void ConfigureDialog::SetupGraphics(int graphics) {
                             {QStringLiteral("force_max_clock|%1|%2")
                                  .arg(tr("Force maximum GPU clocks"), tr("Uses more power")),
                              QStringLiteral("render_thread|%1|%2")
-                                 .arg(tr("Render thread"), tr("Experimental"))},
+                                 .arg(tr("Render thread"),
+                                      tr("Splits Vulkan recording onto a separate core"))},
                             advanced},
             AdvancedSection{
                 tr("Hacks"),
@@ -1075,7 +1077,6 @@ void ConfigureDialog::SetupGraphics(int graphics) {
          QStringLiteral("vertex_input_dynamic_state"),
          QStringLiteral("async_presentation"),
          QStringLiteral("native_compute_write_mark"),
-         QStringLiteral("native_pipeline_wait_ms"),
          QStringLiteral("skip_unbuilt_mesh_draws"),
          QStringLiteral("gpu_unswizzle_texture_size"),
          QStringLiteral("gpu_unswizzle_stream_size"),
@@ -1269,11 +1270,13 @@ void ConfigureDialog::BuildSystem(int system_page) {
                             0,
                             {QStringLiteral("load_path_edit|%1").arg(tr("Mod load root"))},
                             filesystem_tab_name},
-            AdvancedSection{tr("Caching"),
-                            {},
-                            1,
-                            {QStringLiteral("reset_game_list_cache")},
-                            filesystem_tab_name},
+            AdvancedSection{
+                tr("Caching"),
+                {},
+                1,
+                {QStringLiteral("cache_game_list|%1").arg(tr("Cache game list metadata")),
+                 QStringLiteral("reset_game_list_cache")},
+                filesystem_tab_name},
 
             AdvancedSection{
                 tr("Applet mode preference"),
@@ -1305,7 +1308,6 @@ void ConfigureDialog::BuildSystem(int system_page) {
          QStringLiteral("dump_path_button"),
          QStringLiteral("dump_nso"),
          QStringLiteral("dump_exefs"),
-         QStringLiteral("cache_game_list"),
          QStringLiteral("nextendo_client_id"),
          QStringLiteral("nextendo_sign_in"),
          QStringLiteral("nextendo_sign_out"),
@@ -1774,6 +1776,7 @@ void ConfigureDialog::BuildGeneral(int general, int controls) {
     };
 #ifndef ENABLE_UPDATE_CHECKER
     removed.append(QStringLiteral("check_for_updates"));
+    removed.append(QStringLiteral("update_channel"));
 #endif
 #ifdef __APPLE__
     removed.append(QStringLiteral("system_title_bar"));
@@ -1802,8 +1805,6 @@ void ConfigureDialog::BuildGeneral(int general, int controls) {
                  QStringLiteral("hideInactiveMouse|%1|%2")
                      .arg(tr("Hide the mouse when idle"),
                           tr("Over the game window, after a few seconds")),
-                 QStringLiteral("check_for_updates|%1")
-                     .arg(tr("Check for updates when Lichii starts")),
                  QStringLiteral("system_title_bar|%1|%2")
                      .arg(tr("Use system title bar"),
                           tr("Your desktop draws the title bar. Restart Lichii to apply.")),
@@ -1811,6 +1812,18 @@ void ConfigureDialog::BuildGeneral(int general, int controls) {
                  QStringLiteral("gui_force_x11|%1|%2")
                      .arg(tr("Force X11"), tr("Linux, when Wayland misbehaves"))},
                 general_tab_name},
+#ifdef ENABLE_UPDATE_CHECKER
+            AdvancedSection{
+                tr("Updates"),
+                {},
+                0,
+                {QStringLiteral("check_for_updates|%1")
+                     .arg(tr("Check for updates when Lichii starts")),
+                 QStringLiteral("update_channel|%1|%2")
+                     .arg(tr("Update channel"),
+                          tr("Nightly: the newest nx2 build, every hour it changes. Untested."))},
+                general_tab_name},
+#endif
             AdvancedSection{tr("Game folders"),
                             tr("Lichii scans these for games"),
                             0,
@@ -1869,23 +1882,23 @@ void ConfigureDialog::BuildGeneral(int general, int controls) {
                                  .arg(tr("Ask where to save"), tr("Windows")),
                              QStringLiteral("screenshot_height|%1").arg(tr("Height"))},
                             ui_tab_name},
-            AdvancedSection{tr("Game list"),
-                            {},
-                            1,
-                            {QStringLiteral("row_1_text_combobox|%1").arg(tr("First line")),
-                             QStringLiteral("row_2_text_combobox|%1").arg(tr("Second line")),
-                             QStringLiteral("show_add_ons|%1").arg(tr("Add-ons column")),
-                             QStringLiteral("show_size|%1").arg(tr("Size column")),
-                             QStringLiteral("show_types|%1").arg(tr("Format column")),
-                             QStringLiteral("show_play_time|%1").arg(tr("Play time column")),
-                             QStringLiteral("steamgriddb_auto_art|%1|%2")
-                                 .arg(tr("Download artwork automatically"),
-                                      tr("Banners and missing icons from SteamGridDB")),
-                             QStringLiteral("steamgriddb_api_key|%1|%2")
-                                 .arg(tr("SteamGridDB API key"),
-                                      tr("Optional: not needed for artwork")),
-                             QStringLiteral("iidb_api_key")},
-                            ui_tab_name},
+            AdvancedSection{
+                tr("Game list"),
+                {},
+                1,
+                {QStringLiteral("row_1_text_combobox|%1").arg(tr("First line")),
+                 QStringLiteral("row_2_text_combobox|%1").arg(tr("Second line")),
+                 QStringLiteral("show_add_ons|%1").arg(tr("Add-ons column")),
+                 QStringLiteral("show_size|%1").arg(tr("Size column")),
+                 QStringLiteral("show_types|%1").arg(tr("Format column")),
+                 QStringLiteral("show_play_time|%1").arg(tr("Play time column")),
+                 QStringLiteral("steamgriddb_auto_art|%1|%2")
+                     .arg(tr("Download artwork automatically"),
+                          tr("Banners and missing icons from SteamGridDB")),
+                 QStringLiteral("steamgriddb_api_key|%1|%2")
+                     .arg(tr("SteamGridDB API key"), tr("Optional: not needed for artwork")),
+                 QStringLiteral("iidb_api_key")},
+                ui_tab_name},
 
             AdvancedSection{
                 tr("Lichii Web Service"),
@@ -1948,7 +1961,6 @@ void ConfigureDialog::BuildGeneral(int general, int controls) {
                  QStringLiteral("barrier_feedback_loops"),
                  QStringLiteral("vertex_input_dynamic_state"), QStringLiteral("async_presentation"),
                  QStringLiteral("native_compute_write_mark"),
-                 QStringLiteral("native_pipeline_wait_ms"),
                  QStringLiteral("skip_unbuilt_mesh_draws"),
                  QStringLiteral("gpu_unswizzle_texture_size"),
                  QStringLiteral("gpu_unswizzle_stream_size"),
@@ -2224,8 +2236,6 @@ void ConfigureDialog::BuildGeneral(int general, int controls) {
              {&values.vertex_input_dynamic_state, tr("Vertex input dynamic state"), {}},
              {&values.async_presentation, tr("Asynchronous presentation"), {}},
              {&values.native_compute_write_mark, tr("Switch 2 compute write mark"), {}},
-             {&values.native_pipeline_wait_ms, tr("Pipeline wait per frame"),
-              tr("Bounded unbuilt-shader mode only")},
              {&values.skip_unbuilt_mesh_draws,
               tr("Skip Switch 2 mesh draws with unbuilt shaders"),
               {}},

@@ -515,10 +515,9 @@ std::unique_ptr<TranslationMap> InitializeTranslations(QObject* parent) {
     INSERT(Settings, enable_buffer_history, tr("Enable buffer history"),
            tr("Enables access to previous buffer states.\nThis option may improve rendering "
               "quality and performance consistency in some games."));
-    INSERT(Settings, render_thread, tr("Render thread (experimental)"),
+    INSERT(Settings, render_thread, tr("Render thread"),
            tr("The GPU render thread records Vulkan commands off the GPU back thread, so the two "
-              "run side by side on Switch 2 games. Experimental and off by default.\nTakes effect "
-              "after restarting the game."));
+              "run side by side on Switch 2 games.\nTakes effect after restarting the game."));
     INSERT(Settings, fix_bloom_effects, tr("Fix bloom effects"), tr("Removes bloom in Burnout."));
 
     // Renderer (Extensions)
@@ -597,6 +596,9 @@ std::unique_ptr<TranslationMap> InitializeTranslations(QObject* parent) {
            tr("Hides the mouse after 2.5s of inactivity."));
     INSERT(UISettings, check_for_updates, tr("Check for updates"),
            tr("Whether or not to check for updates upon startup."));
+    INSERT(UISettings, update_channel, tr("Update channel"),
+           tr("Stable offers the numbered releases. Nightly offers the newest untested build of "
+              "nx2, rebuilt every hour it changes."));
     INSERT(UISettings, system_title_bar, tr("Use system title bar"),
            tr("Lets the window manager draw the title bar and window controls. Applies after a "
               "restart."));
@@ -1001,6 +1003,11 @@ std::unique_ptr<ComboboxTranslationMap> ComboboxEnumeration(QObject* parent) {
              PAIR(ConfirmStop, Ask_Based_On_Game, tr("Only if game specifies not to stop")),
              PAIR(ConfirmStop, Ask_Never, tr("Never ask")),
          }});
+    translations->insert({Settings::EnumMetadata<Settings::UpdateChannel>::Index(),
+                          {
+                              PAIR(UpdateChannel, Stable, tr("Stable")),
+                              PAIR(UpdateChannel, Nightly, tr("Nightly")),
+                          }});
     translations->insert({Settings::EnumMetadata<Settings::GpuClock>::Index(),
                           {
                               PAIR(GpuClock, Normal, tr("Normal")),
