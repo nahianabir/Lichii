@@ -287,7 +287,6 @@ void ConfigureGraphics::Setup(const ConfigurationShared::Builder& builder, bool 
         if (setting->Id() == Settings::values.frame_gen_flyhigh_gpu_priority.Id()) {
             continue;
         }
-#endif
 
         ConfigurationShared::Widget* widget = [&]() {
             if (setting->Id() == Settings::values.hdr_reference_white.Id() ||
